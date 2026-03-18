@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>水面生态综合治理云平台 v5.3 (AI语音播报版)</title>
+    <style>
+        :root {
+            --bg-base: #030b14; --panel-bg: rgba(12, 22, 38, 0.65);
+            --neon-cyan: #00f0ff; --neon-green: #00ff66;
+            --neon-amber: #ffb700; --neon-red: #ff3366;
+            --text-main: #e2e8f0; --text-muted: #64748b;
+            --border-glow: rgba(0, 240, 255, 0.2);
+            --font-mono: 'Courier New', Courier, monospace;
+        }
+
+        body {
+            background-color: var(--bg-base); background-image: radial-gradient(circle at 50% 0%, #0a192f 0%, var(--bg-base) 70%);
+            color: var(--text-main); font-family: 'Segoe UI', system-ui, sans-serif;
+            margin: 0; padding: 20px; box-sizing: border-box; min-height: 100vh; 
+            display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; transition: all 0.3s;
+        }
+        
+        body.estop-mode { box-shadow: inset 0 0 100px rgba(255, 51, 102, 0.5); --border-glow: rgba(255, 51, 102, 0.5); --neon-cyan: #ff3366; }
+
+        .header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 15px; border-bottom: 1px solid var(--border-glow); margin-bottom: 20px; }
+        .header h1 { margin: 0; font-size: 24px; font-weight: 400; color: var(--neon-cyan); text-shadow: 0 0 15px rgba(0,240,255,0.6); }
+        .badges { display: flex; gap: 15px; }
+        .badge { background: rgba(0, 255, 102, 0.05); border: 1px solid var(--neon-green); color: var(--neon-green); padding: 6px 16px; border-radius: 30px; font-size: 13px; transition: all 0.3s; }
+        .badge.active-pulse { box-shadow: 0 0 15px var(--neon-cyan); border-color: var(--neon-cyan); color: var(--neon-cyan); animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { opacity: 0.8; } 50% { opacity: 1; box-shadow: 0 0 25px var(--neon-cyan); } 100% { opacity: 0.8; } }
+
+        .grid-container { display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 20px; flex: 1; }
+        .panel { background: var(--panel-bg); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.05); border-top: 2px solid var(--border-glow); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; position: relative; min-height: 500px; }
+        .panel-title { font-size: 16px; font-weight: 600; color: #fff; margin: 0 0 15px 0; display: flex; justify-content: space-between; align-items: center; }
+
+        .vision-container { height: 200px; background: #010a14; border: 1px solid #1e293b; border-radius: 8px; margin-bottom: 20px; position: relative; overflow: hidden; flex-shrink: 0; }
+        .target-box { position: absolute; border: 1.5px solid var(--neon-green); border-radius: 2px; background: rgba(0,255,102,0.1); box-shadow: 0 0 10px rgba(0,255,102,0.2); transition: transform 0.3s, opacity 0.5s; transform: scale(0); opacity: 0; }
+        .target-box.show { transform: scale(1); opacity: 1; }
+        .target-box.cleaned { transform: scale(0) rotate(45deg); opacity: 0; border-color: var(--neon-cyan); background: rgba(0,240,255,0.3); }
+        .target-label { position: absolute; top: -20px; left: -1.5px; background: var(--neon-green); color: #000; font-size: 10px; padding: 2px 6px; font-weight: bold; white-space: nowrap; }
+
+        .map-container { flex: 1; min-height: 250px; background: #010a14; border-radius: 8px; border: 1px solid #1e293b; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; border-radius: 8px; }
+
+        .telemetry-row { display: flex; gap: 15px; margin-bottom: 20px; flex-shrink: 0; }
+        .data-card { flex: 1; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.05); border-radius: 8px; padding: 15px; text-align: center; }
+        .data-value { font-size: 32px; font-family: var(--font-mono); font-weight: bold; margin: 10px 0; }
+        .text-cyan { color: var(--neon-cyan); text-shadow: 0 0 10px rgba(0,240,255,0.5); }
+        .text-green { color: var(--neon-green); text-shadow: 0 0 10px rgba(0,255,102,0.5); }
+        
+        .ecology-zone { text-align: center; padding: 10px 0; flex-shrink: 0; }
+        .do-main { font-size: 56px; font-family: var(--font-mono); color: var(--neon-cyan); font-weight: bold; text-shadow: 0 0 20px var(--neon-cyan); transition: color 0.5s; }
+        .do-main.warning { color: var(--neon-amber); text-shadow: 0 0 20px var(--neon-amber); }
+
+        .bins-container { margin-top: auto; flex-shrink: 0; }
+        .bin-row { margin-bottom: 12px; }
+        .bin-info { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; color: #cbd5e1; }
+        .progress-bg { width: 100%; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; }
+        .progress-fill { height: 100%; transition: width 0.5s linear, background-color 0.5s; }
+
+        .controls { display: grid; grid-template-columns: 1fr; gap: 15px; margin-bottom: 15px; flex-shrink: 0; }
+        .btn { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1); color: #fff; padding: 14px; border-radius: 8px; font-size: 15px; cursor: pointer; transition: all 0.3s; display: flex; align-items: center; justify-content: center; gap: 10px; }
+        .btn:hover { background: rgba(255,255,255,0.1); transform: translateY(-2px); }
+        .btn.active { background: rgba(0,240,255,0.15); border-color: var(--neon-cyan); box-shadow: 0 0 15px rgba(0,240,255,0.4); }
+        .btn-success { border-color: var(--neon-green); color: var(--neon-green); }
+        .btn-primary { border-color: var(--neon-cyan); color: var(--neon-cyan); }
+        .btn-warning { border-color: var(--neon-amber); color: var(--neon-amber); }
+        .btn-danger { background: rgba(255,51,102,0.1); border-color: var(--neon-red); color: var(--neon-red); }
+
+        .terminal { flex: 1; background: #050b14; border: 1px solid #1e293b; border-radius: 8px; padding: 10px; overflow-y: auto; font-family: var(--font-mono); font-size: 12px; box-shadow: inset 0 0 20px rgba(0,0,0,0.5); min-height: 250px; }
+        .log-entry { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; margin-bottom: 6px; border-radius: 4px; border-left: 3px solid transparent; background: rgba(255, 255, 255, 0.02); transition: background 0.2s; word-break: break-all; line-height: 1.4; }
+        .log-entry:hover { background: rgba(255, 255, 255, 0.06); }
+        .log-time { color: #64748b; font-size: 11px; white-space: nowrap; margin-top: 1px; }
+        .log-msg { flex: 1; }
+        .log-sys { border-left-color: var(--neon-cyan); background: rgba(0, 240, 255, 0.05); } .log-sys .log-msg { color: var(--neon-cyan); }
+        .log-success { border-left-color: var(--neon-green); background: rgba(0, 255, 102, 0.05); } .log-success .log-msg { color: var(--neon-green); }
+        .log-warn { border-left-color: var(--neon-amber); background: rgba(255, 183, 0, 0.05); } .log-warn .log-msg { color: var(--neon-amber); }
+        .log-error { border-left-color: var(--neon-red); background: rgba(255, 51, 102, 0.08); } .log-error .log-msg { color: var(--neon-red); font-weight: bold; }
+        .log-info { border-left-color: #cbd5e1; } .log-info .log-msg { color: #cbd5e1; }
+        
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; border: 1px solid transparent; background-clip: content-box; }
+        ::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,0.4); }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>水面生态综合治理云平台 v5.3 (AI语音交互版)</h1>
+        <div class="badges">
+            <div class="badge" id="b-signal" style="border-color: var(--neon-amber); color: var(--neon-amber);">🔇 语音及音效引擎：待唤醒 (请点击下方任意按钮)</div>
+            <div class="badge" id="b-rtk">🛰️ RTK: FIX</div>
+            <div class="badge" id="b-cruise" style="border-color:#64748b; color:#64748b;">🤖 巡航: 待机</div>
+        </div>
+    </div>
+
+    <div class="grid-container">
+        <div class="panel">
+            <div class="panel-title">AI视觉持续感知 <span>YOLOv5 + Jetson</span></div>
+            <div class="vision-container" id="visionBox"></div>
+            <div class="map-container"><canvas id="navCanvas"></canvas></div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">系统生态指标与仓储孪生 <span>STM32G4</span></div>
+            <div class="telemetry-row">
+                <div class="data-card"><div class="data-label">主电机转速 (rpm)</div><div class="data-value text-cyan" id="rpmVal">0</div></div>
+                <div class="data-card"><div class="data-label">环境光伏功率 (kW)</div><div class="data-value text-green" id="solarVal">1.25</div></div>
+            </div>
+            <div class="ecology-zone">
+                <div class="data-label">实时水体溶氧量 (DO) mg/L</div>
+                <div class="do-main" id="doValue">5.50</div>
+                <div style="color: #94a3b8; font-size: 13px; margin-top:5px;">(低于 4.0 需开启增氧循环)</div>
+            </div>
+            <div class="bins-container">
+                <div class="bin-row"><div class="bin-info"><span id="bin1Txt">1号舱 (压缩储备)</span><span id="bin1Pct">0%</span></div><div class="progress-bg"><div class="progress-fill" id="bin1Bar" style="width: 0%; background: var(--neon-cyan);"></div></div></div>
+                <div class="bin-row"><div class="bin-info"><span style="color:var(--neon-green);">2号舱 (当前主作业舱)</span><span id="bin2Pct" style="color:var(--neon-green);">0%</span></div><div class="progress-bg"><div class="progress-fill" id="bin2Bar" style="width: 0%; background: var(--neon-green);"></div></div></div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">远程总控中心 <span>双向交互</span></div>
+            <div class="controls">
+                <button class="btn btn-success" id="btnCruise" onclick="toggleCruise()">▶ 启动自动巡航与打捞</button>
+                <button class="btn btn-primary" id="btnOxygen" onclick="toggleOxygen()">🌊 开启水质增氧泵</button>
+                <button class="btn btn-warning" onclick="dumpTrash()">⏏ 一键液压顶升卸载</button>
+                <button class="btn btn-danger" onclick="triggerEstop()">⏹ 紧急停机断电 (E-STOP)</button>
+            </div>
+            <div class="terminal" id="terminal"></div>
+        </div>
+    </div>
+
+    <script>
+        // ================= 1. Web Audio API 音效引擎 =================
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx;
+        function playTone(freq, type, duration, vol=0.1) {
+            if (!audioCtx) audioCtx = new AudioContext();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + duration);
+        }
+
+        const SFX = {
+            click: () => playTone(800, 'sine', 0.1, 0.1),
+            success: () => { playTone(600, 'sine', 0.1, 0.1); setTimeout(()=>playTone(1200, 'sine', 0.3, 0.15), 100); },
+            warn: () => { playTone(300, 'square', 0.2, 0.1); setTimeout(()=>playTone(300, 'square', 0.3, 0.1), 250); },
+            hydraulic: () => { playTone(100, 'sawtooth', 2.0, 0.2); },
+            alarmInterval: null,
+            startAlarm: function() {
+                if(this.alarmInterval) return;
+                this.alarmInterval = setInterval(() => {
+                    playTone(400, 'sawtooth', 0.4, 0.2); setTimeout(()=>playTone(600, 'sawtooth', 0.4, 0.2), 400);
+                }, 800);
+            },
+            stopAlarm: function() { clearInterval(this.alarmInterval); this.alarmInterval = null; }
+        };
+
+        // ================= 2. Web Speech API 语音播报引擎 =================
+        const VoiceAI = {
+            enabled: false,
+            speak: function(text) {
+                if (!this.enabled || !window.speechSynthesis) return;
+                window.speechSynthesis.cancel(); // 停止当前正在说的话
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'zh-CN'; // 强制中文
+                utterance.rate = 1.0;     // 语速
+                utterance.pitch = 1.0;    // 音调
+                window.speechSynthesis.speak(utterance);
+            },
+            init: function() {
+                if(this.enabled) return;
+                this.enabled = true;
+                const badge = document.getElementById('b-signal');
+                badge.innerText = "🔊 5G: 在线 (AI语音已唤醒)";
+                badge.style.borderColor = "var(--neon-green)";
+                badge.style.color = "var(--neon-green)";
+                this.speak("系统控制权已获取，语音播报引擎在线。");
+            }
+        };
+
+        // 统一唤醒绑定
+        document.querySelectorAll('.btn').forEach(btn => {
+            btn.addEventListener('click', () => { 
+                VoiceAI.init(); // 唤醒语音
+                SFX.click();    // 播放点击音
+            });
+        });
+
+        // ================= 3. 核心业务逻辑 (带语音联动) =================
+        const state = { isCruising: false, isOxygenOn: false, isEStop: false, bin1: 0, bin2: 0, doLevel: 5.50, rpm: 0 };
+        const term = document.getElementById('terminal');
+
+        function addLog(msg, type = 'info') {
+            const date = new Date();
+            const timeStr = date.toLocaleTimeString('zh-CN', { hour12: false });
+            const msStr = String(date.getMilliseconds()).padStart(3, '0');
+            const fullTime = `${timeStr}.${msStr}`;
+            let icon = '💬', colorClass = 'log-info';
+            if(type === 'sys') { colorClass = 'log-sys'; icon = '⚙️'; }
+            else if(type === 'success') { colorClass = 'log-success'; icon = '✅'; }
+            else if(type === 'warn') { colorClass = 'log-warn'; icon = '⚠️'; }
+            else if(type === 'error') { colorClass = 'log-error'; icon = '❌'; }
+            term.innerHTML += `<div class="log-entry ${colorClass}"><span class="log-time">[${fullTime}]</span><span style="font-size: 13px; margin-top: -1px;">${icon}</span><span class="log-msg">${msg}</span></div>`;
+            term.scrollTop = term.scrollHeight;
+        }
+
+        const visionBox = document.getElementById('visionBox');
+        const trashTypes = ['塑料瓶', '废弃渔网', '水葫芦', '包装袋', '易拉罐'];
+        
+        function spawnTrash() {
+            if (!state.isCruising || state.isEStop || (state.bin1>=100 && state.bin2>=100)) return;
+            const trash = document.createElement('div');
+            trash.className = 'target-box';
+            trash.style.width = (Math.random() * 30 + 30) + 'px'; trash.style.height = (Math.random() * 30 + 30) + 'px';
+            trash.style.top = (Math.random() * 60 + 10) + '%'; trash.style.left = (Math.random() * 60 + 10) + '%';
+            const label = document.createElement('div'); label.className = 'target-label';
+            const type = trashTypes[Math.floor(Math.random() * trashTypes.length)];
+            label.innerText = `${type} ${(Math.random()*10 + 85).toFixed(1)}%`;
+            trash.appendChild(label); visionBox.appendChild(trash);
+
+            requestAnimationFrame(() => { trash.classList.add('show'); });
+            setTimeout(() => {
+                if(state.isEStop) return; 
+                trash.classList.add('cleaned');
+                SFX.success(); 
+                addLog(`[视觉捕获] 成功打捞目标: ${type}`, 'success');
+                updateBins(10); 
+                setTimeout(() => { if(visionBox.contains(trash)) visionBox.removeChild(trash); }, 500);
+            }, 2000);
+        }
+        setInterval(spawnTrash, 3500);
+
+        function updateBins(amount) {
+            if(state.bin2 < 100) {
+                state.bin2 = Math.min(100, state.bin2 + amount);
+                document.getElementById('bin2Bar').style.width = state.bin2 + '%'; document.getElementById('bin2Pct').innerText = state.bin2.toFixed(1) + '%';
+                if(state.bin2 === 100) {
+                    SFX.warn(); 
+                    VoiceAI.speak("二号舱已满，正在进行压缩打包"); // <--- 语音联动
+                    addLog('[BMS预警] 2号主作业舱已满！正在压入1号储备舱...', 'warn');
+                    setTimeout(() => {
+                        if(state.bin1 < 100 && !state.isEStop) {
+                            state.bin1 = 100; state.bin2 = 0; 
+                            document.getElementById('bin1Bar').style.width = '100%'; document.getElementById('bin1Pct').innerText = '100% (已满)';
+                            document.getElementById('bin1Txt').style.color = 'var(--neon-amber)';
+                            document.getElementById('bin2Bar').style.width = '0%'; document.getElementById('bin2Pct').innerText = '0%';
+                            VoiceAI.speak("舱位转移完成，继续清理作业"); // <--- 语音联动
+                            addLog('[系统确认] 压缩转移完成，2号舱清空，继续作业。', 'success');
+                        } else if (state.bin1 >= 100) {
+                            SFX.warn(); setTimeout(() => SFX.warn(), 600); 
+                            VoiceAI.speak("警告！所有货舱已满载，请立即进行液压卸载！"); // <--- 语音联动
+                            addLog('[系统宕机] 所有舱位已满载！已自动停止巡航，请立即卸载！', 'error');
+                            if(state.isCruising) toggleCruise(true); // 强制关停但不发声
+                        }
+                    }, 2500);
+                }
+            }
+        }
+
+        function dumpTrash() {
+            if(state.isEStop) return;
+            SFX.hydraulic(); 
+            VoiceAI.speak("启动液压顶升程序，正在卸载"); // <--- 语音联动
+            addLog('[液压系统] 一键卸载已启动，货舱倾斜45°...', 'warn');
+            setTimeout(() => {
+                state.bin1 = 0; state.bin2 = 0;
+                document.getElementById('bin1Bar').style.width = '0%'; document.getElementById('bin2Bar').style.width = '0%';
+                document.getElementById('bin1Pct').innerText = '0%'; document.getElementById('bin2Pct').innerText = '0%';
+                document.getElementById('bin1Txt').style.color = '#cbd5e1';
+                VoiceAI.speak("卸载完成，设备已复位"); // <--- 语音联动
+                addLog('[系统恢复] 垃圾卸载完毕，微波传感器已复位。', 'success');
+            }, 3000);
+        }
+
+        setInterval(() => {
+            if(state.isEStop) return;
+            const doEl = document.getElementById('doValue');
+            if(state.isOxygenOn) {
+                state.doLevel = Math.min(8.5, state.doLevel + 0.15);
+                if(state.doLevel >= 8.5) {
+                    VoiceAI.speak("水体溶氧量已达标，增氧循环已关闭"); // <--- 语音联动
+                    addLog('[生态指标] 水质极佳(8.5mg/L)，已自动关闭增氧泵节能。', 'success');
+                    toggleOxygen(true); 
+                }
+            } else {
+                state.doLevel = Math.max(3.0, state.doLevel - 0.02);
+                if(state.doLevel < 4.0 && !doEl.classList.contains('warning')) {
+                    doEl.classList.add('warning');
+                    SFX.warn(); 
+                    VoiceAI.speak("警告，水域溶氧量偏低，建议开启增氧"); // <--- 语音联动
+                    addLog('[生态报警] 当前水域溶氧量极低，建议开启增氧！', 'warn');
+                } else if (state.doLevel >= 4.0) { doEl.classList.remove('warning'); }
+            }
+            doEl.innerText = state.doLevel.toFixed(2);
+        }, 1000);
+
+        function toggleCruise(silent = false) {
+            if(state.isEStop) return;
+            if(state.bin1 >= 100 && state.bin2 >= 100) { VoiceAI.speak("货舱已满，拒绝执行巡航指令"); return; }
+            
+            const btn = document.getElementById('btnCruise');
+            const badge = document.getElementById('b-cruise');
+            state.isCruising = !state.isCruising;
+            if(state.isCruising) {
+                btn.innerHTML = '⏸ 暂停自动巡航'; btn.className = 'btn btn-warning';
+                badge.innerHTML = '🤖 巡航: 作业中'; badge.className = 'badge active-pulse';
+                state.rpm = 1500;
+                if(!silent) VoiceAI.speak("自动巡航作业已启动"); // <--- 语音联动
+                addLog('[控制模块] K-means 航点计算完毕，进入自动打捞模式', 'sys');
+            } else {
+                btn.innerHTML = '▶ 启动自动巡航与打捞'; btn.className = 'btn btn-success';
+                badge.innerHTML = '🤖 巡航: 待机'; badge.className = 'badge';
+                state.rpm = 0;
+                if(!silent) VoiceAI.speak("系统已悬停待机"); // <--- 语音联动
+                addLog('[控制模块] 已切断主驱动电机，船体悬停待机', 'warn');
+            }
+            document.getElementById('rpmVal').innerText = state.rpm;
+        }
+
+        function toggleOxygen(silent = false) {
+            if(state.isEStop) return;
+            const btn = document.getElementById('btnOxygen');
+            state.isOxygenOn = !state.isOxygenOn;
+            if(state.isOxygenOn) {
+                btn.classList.add('active');
+                if(!silent) VoiceAI.speak("水质增氧循环已开启"); // <--- 语音联动
+                addLog('[生态模块] 潜水搅动电机全功率启动，加速溶氧...', 'sys');
+            } else {
+                btn.classList.remove('active');
+                if(!silent && state.doLevel < 8.0) VoiceAI.speak("增氧循环已关闭");
+                addLog('[生态模块] 增氧泵已主动关闭', 'info');
+            }
+        }
+
+        function triggerEstop() {
+            state.isEStop = !state.isEStop;
+            const body = document.body;
+            if(state.isEStop) {
+                SFX.startAlarm(); 
+                VoiceAI.speak("危险！触发系统紧急停机！安全锁已介入！"); // <--- 语音联动
+                body.classList.add('estop-mode');
+                state.isCruising = false; state.isOxygenOn = false;
+                document.getElementById('rpmVal').innerText = '0';
+                document.getElementById('btnCruise').innerHTML = '⚠ 巡航锁定';
+                document.getElementById('b-cruise').className = 'badge';
+                document.getElementById('btnOxygen').classList.remove('active');
+                addLog('[致命错误] 触发硬件急停！全系统总线强制断电！', 'error');
+            } else {
+                SFX.stopAlarm(); 
+                VoiceAI.speak("急停解除，全系统恢复在线"); // <--- 语音联动
+                body.classList.remove('estop-mode');
+                document.getElementById('btnCruise').innerHTML = '▶ 启动自动巡航与打捞';
+                document.getElementById('btnCruise').className = 'btn btn-success';
+                addLog('[系统重启] 急停解除，重新加载核心主程序...', 'sys');
+            }
+        }
+
+        // ================= 4. Canvas 地图渲染逻辑 =================
+        const canvas = document.getElementById('navCanvas'); const ctx = canvas.getContext('2d');
+        let width, height; let boat = { x: 50, y: 200, angle: 0 };
+        const pathPoints = [ {x:50, y:200}, {x:150, y:80}, {x:320, y:120}, {x:250, y:220}, {x:50, y:200} ];
+        let targetIdx = 1; let oxygenRipples = [];
+
+        function resizeCanvas() { width = canvas.width = canvas.parentElement.clientWidth; height = canvas.height = canvas.parentElement.clientHeight; }
+        window.addEventListener('resize', resizeCanvas); resizeCanvas();
+
+        function renderLoop() {
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = 'rgba(0, 255, 102, 0.08)'; ctx.beginPath(); ctx.arc(150, 80, 70, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = 'rgba(0, 240, 255, 0.08)'; ctx.beginPath(); ctx.arc(320, 120, 60, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = 'rgba(255, 51, 102, 0.2)'; ctx.beginPath(); ctx.arc(220, 150, 25, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = 'rgba(0, 240, 255, 0.3)'; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+            ctx.beginPath(); ctx.moveTo(pathPoints[0].x, pathPoints[0].y);
+            for(let i=1; i<pathPoints.length; i++) ctx.lineTo(pathPoints[i].x, pathPoints[i].y);
+            ctx.stroke(); ctx.setLineDash([]);
+
+            if (state.isCruising && !state.isEStop) {
+                let dx = pathPoints[targetIdx].x - boat.x; let dy = pathPoints[targetIdx].y - boat.y;
+                let dist = Math.sqrt(dx*dx + dy*dy);
+                if (dist < 3) { targetIdx++; if(targetIdx >= pathPoints.length) targetIdx = 1; } 
+                else { boat.angle = Math.atan2(dy, dx); boat.x += Math.cos(boat.angle) * 1.5; boat.y += Math.sin(boat.angle) * 1.5; }
+            }
+
+            if(state.isOxygenOn && !state.isEStop) { if(Math.random() < 0.1) oxygenRipples.push({ r: 0, a: 1 }); }
+            for(let i = oxygenRipples.length - 1; i >= 0; i--) {
+                let rip = oxygenRipples[i];
+                ctx.beginPath(); ctx.arc(boat.x, boat.y, rip.r, 0, Math.PI*2);
+                ctx.strokeStyle = `rgba(0, 240, 255, ${rip.a})`; ctx.stroke();
+                rip.r += 2; rip.a -= 0.03; if(rip.a <= 0) oxygenRipples.splice(i, 1);
+            }
+
+            ctx.save(); ctx.translate(boat.x, boat.y); ctx.rotate(boat.angle);
+            ctx.fillStyle = state.isEStop ? '#ff3366' : '#00f0ff';
+            ctx.shadowBlur = 15; ctx.shadowColor = ctx.fillStyle;
+            ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-12, 10); ctx.lineTo(-12, -10); ctx.fill(); ctx.restore();
+
+            requestAnimationFrame(renderLoop);
+        }
+        renderLoop();
+    </script>
+</body>
+</html>
